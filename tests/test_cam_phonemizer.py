@@ -61,3 +61,13 @@ class TestCAMPhonemizer:
     def test_empty_string_handling(self, phonemizer):
         assert phonemizer.text_to_phonemes("") == []
         assert phonemizer.text_to_ids("", add_bos_eos=False) == []
+
+    def test_english_prose_has_zero_unk_tokens(self, phonemizer):
+        samples = [
+            "Good morning! What a lovely day today, and I feel wonderful!",
+            "Once upon a time, in a sunlit valley beyond the ancient mountains.",
+            "Wait — let's check everything carefully before we begin.",
+        ]
+        for text in samples:
+            ids = phonemizer.text_to_ids(text, add_bos_eos=True)
+            assert UNK_ID not in ids, f"Unexpected UNK token in '{text}': {phonemizer.ids_to_phonemes(ids)}"

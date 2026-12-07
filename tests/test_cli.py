@@ -1,13 +1,15 @@
-"""Tests for the Developer Experience CLI (PRD-010, PRD-015, CLEANUP-2, CLEANUP-3)."""
+"""Tests for the Native CAM CLI (PRD-010, PRD-015)."""
 
+import argparse
+from pathlib import Path
 import subprocess
 import sys
 from unittest.mock import patch
-import argparse
+
 import pytest
 
+from cse.cli.commands import command_model, command_models, command_setup, command_version, command_voice
 from cse.cli.parser import create_parser
-from cse.cli.commands import command_version, command_models, command_model, command_voice
 
 
 def test_parser_creation():
@@ -21,7 +23,7 @@ def test_help_command():
     assert "models" in result.stdout
     assert "model" in result.stdout
     assert "voice" in result.stdout
-    # Obsolete commands should not be in the output
+    assert "kittentts" not in result.stdout.lower()
     assert "voices" not in result.stdout.split()
     assert "backends" not in result.stdout.split()
 
@@ -59,10 +61,9 @@ def test_backends_command_is_rejected():
 def test_models_command():
     result = subprocess.run([sys.executable, "-m", "cse.cli.main", "models"], capture_output=True, text=True)
     assert result.returncode == 0
-    assert "kitten-tts-nano-0.8" in result.stdout
-    assert "kitten-tts-micro-0.8" in result.stdout
-    assert "kitten-tts-mini-0.8" in result.stdout
-    assert "kitten-tts-nano-0.1" not in result.stdout
+    assert "cam-001-int8" in result.stdout
+    assert "cam-001-fp32" in result.stdout
+    assert "kittentts" not in result.stdout.lower()
 
 
 class TestCLIModelCommands:
@@ -77,10 +78,10 @@ class TestCLIModelCommands:
 
     def test_parser_model_set(self):
         parser = create_parser()
-        args = parser.parse_args(["model", "set", "kitten-tts-micro-0.8"])
+        args = parser.parse_args(["model", "set", "cam-001-fp32"])
         assert args.command == "model"
         assert args.model_command == "set"
-        assert args.model_id == "kitten-tts-micro-0.8"
+        assert args.model_id == "cam-001-fp32"
 
     def test_parser_model_reset(self):
         parser = create_parser()
@@ -90,73 +91,65 @@ class TestCLIModelCommands:
     def test_command_model_current_no_prefs(self, tmp_path):
         with patch("cse.config.user_config._config_dir", return_value=tmp_path):
             args = argparse.Namespace(model_command="current")
-            result = command_model(args)
-            assert result == 0
+            assert command_model(args) == 0
 
     def test_command_model_set_valid(self, tmp_path):
         with patch("cse.config.user_config._config_dir", return_value=tmp_path):
-            args = argparse.Namespace(model_command="set", model_id="kitten-tts-micro-0.8")
-            result = command_model(args)
-            assert result == 0
+            args = argparse.Namespace(model_command="set", model_id="cam-001-fp32")
+            assert command_model(args) == 0
 
             from cse.config.user_config import get_preference
-            assert get_preference("model") == "kitten-tts-micro-0.8"
+            assert get_preference("model") == "cam-001-fp32"
 
     def test_command_model_set_invalid(self, tmp_path):
         with patch("cse.config.user_config._config_dir", return_value=tmp_path):
             args = argparse.Namespace(model_command="set", model_id="invalid-bogus-model")
-            result = command_model(args)
-            assert result == 1
+            assert command_model(args) == 1
 
     def test_command_model_reset(self, tmp_path):
         with patch("cse.config.user_config._config_dir", return_value=tmp_path):
-            from cse.config.user_config import set_preference, get_preference
-            set_preference("model", "kitten-tts-mini-0.8")
+            from cse.config.user_config import get_preference, set_preference
+            set_preference("model", "cam-001-fp32")
             args = argparse.Namespace(model_command="reset")
-            result = command_model(args)
-            assert result == 0
-            assert get_preference("model") == "kitten-tts-nano-0.8"
+            assert command_model(args) == 0
+            assert get_preference("model") == "cam-001-int8"
 
 
 class TestCLIVoiceDirectSelection:
-    def test_command_voice_set_alias(self, tmp_path):
+    def test_command_voice_set_style_shorthand(self, tmp_path):
         with patch("cse.config.user_config._config_dir", return_value=tmp_path):
-            args = argparse.Namespace(voice_command="set", voice="Bella")
-            result = command_voice(args)
-            assert result == 0
+            args = argparse.Namespace(voice_command="set", voice="happy")
+            assert command_voice(args) == 0
 
             from cse.config.user_config import get_preference
-            assert get_preference("voice") == "Bella"
+            assert get_preference("backend") == "cam"
+            assert get_preference("voice") == "happy"
 
     def test_command_voice_set_voice_id(self, tmp_path):
         with patch("cse.config.user_config._config_dir", return_value=tmp_path):
-            args = argparse.Namespace(voice_command="set", voice="expr-voice-3-m")
-            result = command_voice(args)
-            assert result == 0
+            args = argparse.Namespace(voice_command="set", voice="cam-speaker_2-enunciated")
+            assert command_voice(args) == 0
 
             from cse.config.user_config import get_preference
-            assert get_preference("voice") == "expr-voice-3-m"
+            assert get_preference("voice") == "cam-speaker_2-enunciated"
 
     def test_command_voice_set_invalid(self, tmp_path):
         with patch("cse.config.user_config._config_dir", return_value=tmp_path):
             args = argparse.Namespace(voice_command="set", voice="nonexistent_voice")
-            result = command_voice(args)
-            assert result == 1
+            assert command_voice(args) == 1
 
     def test_command_voice_current(self, tmp_path):
         with patch("cse.config.user_config._config_dir", return_value=tmp_path):
             args = argparse.Namespace(voice_command="current")
-            result = command_voice(args)
-            assert result == 0
+            assert command_voice(args) == 0
 
     def test_command_voice_reset(self, tmp_path):
         with patch("cse.config.user_config._config_dir", return_value=tmp_path):
-            from cse.config.user_config import set_preference, get_preference
-            set_preference("voice", "expr-voice-5-m")
+            from cse.config.user_config import get_preference, set_preference
+            set_preference("voice", "cam-speaker_3-whisper")
             args = argparse.Namespace(voice_command="reset")
-            result = command_voice(args)
-            assert result == 0
-            assert get_preference("voice") == "expr-voice-2-f"
+            assert command_voice(args) == 0
+            assert get_preference("voice") == "cam-speaker_0-default"
 
 
 class TestCLISetupCommand:
@@ -164,76 +157,66 @@ class TestCLISetupCommand:
         parser = create_parser()
         args = parser.parse_args(["setup"])
         assert args.command == "setup"
-        # Passing an unexpected positional backend argument should fail parsing
         with pytest.raises(SystemExit):
-            parser.parse_args(["setup", "kittentts"])
+            parser.parse_args(["setup", "cam"])
 
     def test_setup_help_does_not_expose_backend(self):
         result = subprocess.run([sys.executable, "-m", "cse.cli.main", "setup", "--help"], capture_output=True, text=True)
         assert result.returncode == 0
         assert "backend_name" not in result.stdout
-        assert "Optional target backend" not in result.stdout
+        assert "kittentts" not in result.stdout.lower()
 
-    def test_command_setup_success(self):
-        from cse.cli.commands import command_setup
-        from unittest.mock import MagicMock
+    def test_command_setup_success(self, tmp_path):
+        from cse.config.user_config import get_preference
 
-        mock_proc = MagicMock()
-        mock_proc.returncode = 0
+        fake_ac = tmp_path / "cam_acoustic_int8.onnx"
+        fake_voc = tmp_path / "cam_vocoder_int8.onnx"
+        with patch("cse.cli.commands._verify_cam_runtime", return_value={"missing": [], "espeak_ok": True}), \
+             patch("cse.acoustic.cam.downloader.resolve_cam_model_paths", return_value=(fake_ac, fake_voc)) as mock_resolve, \
+             patch("cse.config.user_config._config_dir", return_value=tmp_path):
+            assert command_setup(argparse.Namespace()) == 0
+            mock_resolve.assert_called_once_with(quantized=True)
+            assert get_preference("backend") == "cam"
+            assert get_preference("model") == "cam-001-int8"
+            assert get_preference("voice") == "cam-speaker_0-default"
 
-        with patch("subprocess.run", return_value=mock_proc), \
-             patch("cse.backends.kittentts.backend.download_all_models", return_value=[]):
-            result = command_setup(argparse.Namespace())
-            assert result == 0
+    def test_command_setup_heals_stale_legacy_preferences(self, tmp_path):
+        from cse.config.user_config import get_preference, set_preference
 
-    def test_command_setup_pip_failure(self):
-        from cse.cli.commands import command_setup
+        fake_ac = tmp_path / "cam_acoustic_int8.onnx"
+        fake_voc = tmp_path / "cam_vocoder_int8.onnx"
+        with patch("cse.config.user_config._config_dir", return_value=tmp_path):
+            set_preference("voice", "expr-voice-5-f")
+            set_preference("model", "unknown-legacy-model")
+            with patch("cse.cli.commands._verify_cam_runtime", return_value={"missing": [], "espeak_ok": True}), \
+                 patch("cse.acoustic.cam.downloader.resolve_cam_model_paths", return_value=(fake_ac, fake_voc)) as mock_resolve:
+                assert command_setup(argparse.Namespace()) == 0
+                mock_resolve.assert_called_once_with(quantized=True)
+                assert get_preference("model") == "cam-001-int8"
+                assert get_preference("voice") == "cam-speaker_0-default"
+
+    def test_command_setup_missing_dependency_install_failure(self, tmp_path):
         from unittest.mock import MagicMock
 
         mock_proc = MagicMock()
         mock_proc.returncode = 1
-
-        with patch("subprocess.run", return_value=mock_proc) as mock_sub, \
-             patch("cse.backends.kittentts.backend.download_all_models") as mock_dl:
-            result = command_setup(argparse.Namespace())
-            assert result == 1
+        with patch("cse.cli.commands._verify_cam_runtime", return_value={"missing": ["onnxruntime"], "espeak_ok": False}), \
+             patch("subprocess.run", return_value=mock_proc) as mock_sub, \
+             patch("cse.acoustic.cam.downloader.resolve_cam_model_paths") as mock_resolve, \
+             patch("cse.config.user_config._config_dir", return_value=tmp_path):
+            assert command_setup(argparse.Namespace()) == 1
             mock_sub.assert_called_once()
-            # Model download must not be attempted if pip install fails
-            mock_dl.assert_not_called()
+            mock_resolve.assert_not_called()
 
-    def test_command_setup_model_download_single_failure(self):
-        from cse.cli.commands import command_setup
-        from unittest.mock import MagicMock
+    def test_command_setup_espeak_failure_fails(self, tmp_path):
+        with patch("cse.cli.commands._verify_cam_runtime", return_value={"missing": [], "espeak_ok": False}), \
+             patch("cse.acoustic.cam.downloader.resolve_cam_model_paths") as mock_resolve, \
+             patch("cse.config.user_config._config_dir", return_value=tmp_path):
+            assert command_setup(argparse.Namespace()) == 1
+            mock_resolve.assert_not_called()
 
-        mock_proc = MagicMock()
-        mock_proc.returncode = 0
-
-        with patch("subprocess.run", return_value=mock_proc), \
-             patch("cse.backends.kittentts.backend.download_all_models", return_value=["kitten-tts-micro-0.8"]):
-            result = command_setup(argparse.Namespace())
-            assert result == 1
-
-    def test_command_setup_model_download_multiple_failure(self):
-        from cse.cli.commands import command_setup
-        from unittest.mock import MagicMock
-
-        mock_proc = MagicMock()
-        mock_proc.returncode = 0
-
-        with patch("subprocess.run", return_value=mock_proc), \
-             patch("cse.backends.kittentts.backend.download_all_models", return_value=["kitten-tts-nano-0.8", "kitten-tts-mini-0.8"]):
-            result = command_setup(argparse.Namespace())
-            assert result == 1
-
-    def test_command_setup_model_download_exception(self):
-        from cse.cli.commands import command_setup
-        from unittest.mock import MagicMock
-
-        mock_proc = MagicMock()
-        mock_proc.returncode = 0
-
-        with patch("subprocess.run", return_value=mock_proc), \
-             patch("cse.backends.kittentts.backend.download_all_models", side_effect=RuntimeError("Hub error")):
-            result = command_setup(argparse.Namespace())
-            assert result == 1
-
+    def test_command_setup_model_resolution_error(self, tmp_path):
+        with patch("cse.cli.commands._verify_cam_runtime", return_value={"missing": [], "espeak_ok": True}), \
+             patch("cse.acoustic.cam.downloader.resolve_cam_model_paths", side_effect=FileNotFoundError("Weights not cached")), \
+             patch("cse.config.user_config._config_dir", return_value=tmp_path):
+            assert command_setup(argparse.Namespace()) == 1

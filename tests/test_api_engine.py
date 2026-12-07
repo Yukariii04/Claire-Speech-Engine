@@ -94,17 +94,17 @@ class TestSpeechEngine:
     def test_backend_voice_returns_backend_voice_info(self):
         """Backend-validated voices return BackendVoiceInfo through the engine."""
         engine = SpeechEngine()
-        engine.load_backend("kittentts")
+        engine.load_backend("cam")
         assert engine.get_voice() is None
 
-        engine.load_voice("Bella")
+        engine.load_voice("cam-speaker_0-default")
         current_voice = engine.get_voice()
         assert current_voice is not None
         assert isinstance(current_voice, BackendVoiceInfo)
         assert not isinstance(current_voice, VoicePackage)
-        assert current_voice.metadata.id == "expr-voice-2-f"
-        assert current_voice.metadata.name == "Expression 2 Female"
-        assert current_voice.metadata.backend == "kittentts"
+        assert current_voice.metadata.id == "cam-speaker_0-default"
+        assert current_voice.metadata.name == "CAM Speaker 0 (Default)"
+        assert current_voice.metadata.backend == "cam"
         assert current_voice.metadata.license is None
 
         engine.load_backend("dummy")
@@ -113,8 +113,7 @@ class TestSpeechEngine:
 
     def test_voice_loading_fails(self):
         engine = SpeechEngine()
-        # PRD-015: use kittentts backend so unknown voices are rejected
-        engine.load_backend("kittentts")
+        engine.load_backend("cam")
         with pytest.raises(SpeechEngineError, match="Failed to load voice"):
             engine.load_voice("does_not_exist")
 
@@ -127,18 +126,17 @@ class TestSpeechEngine:
         # Dummy backend raises NotImplementedError for synthesize
         engine = SpeechEngine()
         engine.load_voice("test_voice")
-        
+
         with pytest.raises(SpeechEngineError, match="Speech generation failed"):
             engine.speak("Hello world")
 
     def test_list_voices(self, dummy_voice):
         engine = SpeechEngine()
-        # PRD-015: list_voices returns backend voices (dicts), not registry
-        engine.load_backend("kittentts")
+        engine.load_backend("cam")
         voices = engine.list_voices()
         assert isinstance(voices, list)
         ids = [v["id"] for v in voices]
-        assert "expr-voice-2-f" in ids
+        assert "cam-speaker_0-default" in ids
 
     def test_reload_config(self):
         engine = SpeechEngine()

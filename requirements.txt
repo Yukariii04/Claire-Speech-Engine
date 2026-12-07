@@ -1,5 +1,11 @@
-# Runtime
-https://github.com/KittenML/KittenTTS/releases/download/0.8.1/kittentts-0.8.1-py3-none-any.whl
+# Claire Speech Engine (CSE) — Full Development, Test & Training Requirements
+# Install all dependencies and the editable `cse` package in one command:
+#   pip install -r requirements.txt
+# NOTE: For CUDA GPU acceleration, install CUDA PyTorch + onnxruntime-gpu first,
+# then install the package with `pip install --no-deps -e .` so CPU onnxruntime
+# does not overwrite onnxruntime-gpu.
+
+# Core Native CAM Runtime Dependencies (Python 3.10 - 3.12)
 espeakng-loader
 phonemizer
 huggingface_hub
@@ -11,8 +17,21 @@ pyyaml
 rich
 loguru
 
-# Dev / Testing
+# CAM Model Export, Training & Evaluation
+torch>=2.2.0
+torchaudio>=2.2.0
+torchcrepe>=0.0.23
+onnx>=1.16.0
+scipy>=1.10.0
+soxr>=0.5.0
+datasets>=2.18.0
+pyarrow>=15.0.0
+
+# Dev / Testing / Packaging
 pytest
 pytest-benchmark
 pre-commit
 build
+
+# Editable package install
+-e .

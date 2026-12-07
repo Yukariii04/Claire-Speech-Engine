@@ -14,7 +14,6 @@ from cse.voice.metadata import VoiceMetadata
 
 _BACKEND_MAP = {
     "dummy": "cse.acoustic.backend.dummy_backend.DummyBackend",
-    "kittentts": "cse.backends.kittentts.backend.KittenTTSBackend",
     "cam": "cse.acoustic.cam.backend.CAMBackend",
 }
 
@@ -50,9 +49,6 @@ class VoiceRuntime:
         if backend_id == "dummy":
             from cse.acoustic.backend.dummy_backend import DummyBackend
             backend = DummyBackend()
-        elif backend_id == "kittentts":
-            from cse.backends.kittentts.backend import KittenTTSBackend
-            backend = KittenTTSBackend()
         elif backend_id == "cam":
             from cse.acoustic.cam.backend import CAMBackend
             backend = CAMBackend()

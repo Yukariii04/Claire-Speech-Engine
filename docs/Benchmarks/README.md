@@ -56,7 +56,7 @@ Thresholds are defined inline in each benchmark file:
 | `test_acoustic_backend.py` | Backend lookup (1000 lookups) < 10 ms |
 | `test_voice_package.py` | Package discovery < 10 ms, lookup < 10 ms |
 | `test_voice_runtime.py` | Voice runtime initialization < 20 ms |
-| `test_kittentts_backend.py` | PerformanceGraph translation and ONNX synthesis latency |
+| `test_cam_performance.py` | CAM two-stage ONNX long-utterance synthesis latency |
 | `test_memory.py` | Idle RSS < 100 MB, Import RAM < 50 MB |
 
 #### Historical Foundation Benchmarks

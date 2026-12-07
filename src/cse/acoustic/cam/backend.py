@@ -68,8 +68,13 @@ for spk in EXPRESSO_SPEAKERS:
 class CAMBackend(AcousticBackend):
     """Concrete AcousticBackend implementation for native CAM (ONNX)."""
 
-    def __init__(self, config: CAMConfig | None = None, quantized: bool = True) -> None:
+    def __init__(self, config: CAMConfig | None = None, quantized: bool | None = None) -> None:
         self.config = config or CAMConfig()
+        if quantized is None:
+            from cse.config.user_config import get_preference
+
+            model_pref = (get_preference("model") or "cam-001-int8").strip().lower()
+            quantized = model_pref != "cam-001-fp32"
         self.quantized = quantized
         self.adapter = GraphToConditioningAdapter(self.config)
 
@@ -98,16 +103,33 @@ class CAMBackend(AcousticBackend):
         session_opts = ort.SessionOptions()
         session_opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
 
-        # Try CUDA if available, fallback to CPU
+        # Try CUDA if available, silently fall back to CPU without noisy C++ missing-DLL spam
         providers = ["CPUExecutionProvider"]
         if "CUDAExecutionProvider" in ort.get_available_providers():
             providers.insert(0, "CUDAExecutionProvider")
 
-        logger.info(f"Loading CAM Acoustic ONNX: {acoustic_path} with providers {providers}")
-        self._acoustic_session = ort.InferenceSession(str(acoustic_path), session_opts, providers=providers)
+        def _create_session(label: str, model_path: Path, candidate_providers: list[str]) -> ort.InferenceSession:
+            logger.info(f"Loading CAM {label} ONNX: {model_path} with providers {candidate_providers}")
+            probing_cuda = "CUDAExecutionProvider" in candidate_providers and hasattr(
+                ort, "set_default_logger_severity"
+            )
+            if probing_cuda:
+                ort.set_default_logger_severity(4)
+            try:
+                return ort.InferenceSession(str(model_path), session_opts, providers=candidate_providers)
+            finally:
+                if probing_cuda:
+                    ort.set_default_logger_severity(2)
 
-        logger.info(f"Loading CAM Vocoder ONNX: {vocoder_path} with providers {providers}")
-        self._vocoder_session = ort.InferenceSession(str(vocoder_path), session_opts, providers=providers)
+        self._acoustic_session = _create_session("Acoustic", acoustic_path, providers)
+        active_providers = (
+            self._acoustic_session.get_providers()
+            if hasattr(self._acoustic_session, "get_providers")
+            else providers
+        ) or providers
+        if providers != active_providers and "CUDAExecutionProvider" in providers:
+            logger.debug(f"CUDAExecutionProvider unavailable; using {active_providers}")
+        self._vocoder_session = _create_session("Vocoder", vocoder_path, active_providers)
 
     def shutdown(self) -> None:
         """Release ONNX Runtime inference sessions and resources."""

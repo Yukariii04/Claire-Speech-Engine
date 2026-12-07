@@ -41,19 +41,28 @@ class VariancePredictor(nn.Module):
 
         self.linear = nn.Linear(conv_filter_size, 1)
 
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        # x: [B, T, d_model]
+    def forward(self, x: torch.Tensor, mask: torch.Tensor | None = None) -> torch.Tensor:
+        # x: [B, T, D]; optional 2D mask [B, T] prevents padded conv1d bias bleed
+        seq_m = mask.unsqueeze(-1).to(dtype=x.dtype) if (mask is not None and mask.ndim == 2) else None
+        if seq_m is not None:
+            x = x * seq_m
         h = x.transpose(1, 2)
         h = F.relu(self.conv1(h))
-        h = self.norm1(h.transpose(1, 2)).transpose(1, 2)
-        h = self.dropout1(h)
+        h = self.norm1(h.transpose(1, 2))
+        if seq_m is not None:
+            h = h * seq_m
+        h = self.dropout1(h).transpose(1, 2)
 
         h = F.relu(self.conv2(h))
         h = self.norm2(h.transpose(1, 2))
+        if seq_m is not None:
+            h = h * seq_m
         h = self.dropout2(h)
 
-        out = self.linear(h)
-        return out.squeeze(-1)  # [B, T]
+        out = self.linear(h).squeeze(-1)  # [B, T]
+        if mask is not None and mask.ndim == 2:
+            out = out * mask.to(dtype=out.dtype)
+        return out
 
 
 class LengthRegulator(nn.Module):
@@ -155,7 +164,12 @@ class VarianceAdaptor(nn.Module):
         B, T_phone, _ = encoder_output.shape
 
         # 1. Duration Prediction & Pace Control (PRD-028 §14)
-        log_dur_pred = self.duration_predictor(encoder_output)
+        phone_mask: torch.Tensor | None = None
+        if phoneme_lens is not None:
+            phone_range = torch.arange(T_phone, device=encoder_output.device).view(1, -1)
+            phone_mask = phone_range < phoneme_lens.view(B, 1)
+
+        log_dur_pred = self.duration_predictor(encoder_output, mask=phone_mask)
         durations = torch.clamp(torch.exp(log_dur_pred) - 1.0, min=1.0)
 
         # Apply pace duration scaling (pace > 1.0 -> faster -> shorter duration)
@@ -163,17 +177,13 @@ class VarianceAdaptor(nn.Module):
         durations = durations / torch.clamp(pace_factor, min=0.1)
         durations = torch.round(torch.clamp(durations, min=1.0)).long()
 
-        if phoneme_lens is not None:
-            phone_range = torch.arange(T_phone, device=encoder_output.device).view(1, -1)
-            real_mask = phone_range < phoneme_lens.view(B, 1)
-            durations = torch.where(real_mask, durations, torch.zeros_like(durations))
+        if phone_mask is not None:
+            durations = torch.where(phone_mask, durations, torch.zeros_like(durations))
 
         if target_durations is not None:
             active_durations = target_durations
-            if phoneme_lens is not None:
-                phone_range = torch.arange(T_phone, device=encoder_output.device).view(1, -1)
-                real_mask = phone_range < phoneme_lens.view(B, 1)
-                active_durations = torch.where(real_mask, active_durations, torch.zeros_like(active_durations))
+            if phone_mask is not None:
+                active_durations = torch.where(phone_mask, active_durations, torch.zeros_like(active_durations))
         else:
             active_durations = durations
 
@@ -181,10 +191,18 @@ class VarianceAdaptor(nn.Module):
         expanded_hidden = self.length_regulator(encoder_output, active_durations, phoneme_lens=phoneme_lens)
         T_exp = expanded_hidden.shape[1]
 
+        frame_lens: torch.Tensor | None = None
+        frame_mask: torch.Tensor | None = None
+        if phoneme_lens is not None or target_durations is not None:
+            frame_lens = active_durations.sum(dim=-1)
+            frame_range = torch.arange(T_exp, device=expanded_hidden.device).view(1, -1)
+            frame_mask = frame_range < frame_lens.view(B, 1)
+            expanded_hidden = expanded_hidden * frame_mask.unsqueeze(-1).to(dtype=expanded_hidden.dtype)
+
         # 3. Pitch Contour Modulation & Prediction (PRD-028 §15)
-        contour_features = self.pitch_contour_cond(pitch_contour_id, expanded_hidden)
+        contour_features = self.pitch_contour_cond(pitch_contour_id, expanded_hidden, valid_lens=frame_lens)
         pitch_input = expanded_hidden + contour_features
-        pitch_pred = self.pitch_predictor(pitch_input)
+        pitch_pred = self.pitch_predictor(pitch_input, mask=frame_mask)
 
         if target_pitch is not None:
             if target_pitch.shape[1] < T_exp:
@@ -194,12 +212,14 @@ class VarianceAdaptor(nn.Module):
         else:
             active_pitch = pitch_pred
 
+        if frame_mask is not None:
+            active_pitch = active_pitch * frame_mask.to(dtype=active_pitch.dtype)
         pitch_emb = self.pitch_embedding(active_pitch.unsqueeze(1)).transpose(1, 2)
 
         # 4. Energy / Emphasis Modulation & Prediction (PRD-028 §16)
-        emphasis_features = self.emphasis_cond(emphasis_id, expanded_hidden)
+        emphasis_features = self.emphasis_cond(emphasis_id, expanded_hidden, valid_lens=frame_lens)
         energy_input = expanded_hidden + emphasis_features
-        energy_pred = self.energy_predictor(energy_input)
+        energy_pred = self.energy_predictor(energy_input, mask=frame_mask)
 
         if target_energy is not None:
             if target_energy.shape[1] < T_exp:
@@ -209,9 +229,13 @@ class VarianceAdaptor(nn.Module):
         else:
             active_energy = energy_pred
 
+        if frame_mask is not None:
+            active_energy = active_energy * frame_mask.to(dtype=active_energy.dtype)
         energy_emb = self.energy_embedding(active_energy.unsqueeze(1)).transpose(1, 2)
 
         # 5. Combine all variance features into final frame hidden states
         adapted_hidden = expanded_hidden + pitch_emb + energy_emb + contour_features + emphasis_features
+        if frame_mask is not None:
+            adapted_hidden = adapted_hidden * frame_mask.unsqueeze(-1).to(dtype=adapted_hidden.dtype)
 
         return adapted_hidden, durations, log_dur_pred, pitch_pred, energy_pred

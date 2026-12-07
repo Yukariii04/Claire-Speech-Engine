@@ -1,6 +1,6 @@
 # Claire Speech Engine CLI
 
-A minimal, fast, and simple command-line interface for managing models, voices, and generating speech.
+A minimal, fast command-line interface for managing native CAM model profiles, voices, and setup.
 
 ## Usage
 
@@ -11,36 +11,36 @@ cse help
 # Check version
 cse version
 
-# Setup KittenTTS and pre-download models for offline access
+# Install/verify CAM dependencies, set defaults, and download ONNX weights
 cse setup
 
-# List all available KittenTTS models
+# List available CAM model profiles and local cache status
 cse models
 
-# Interactively select a default KittenTTS model
+# Interactively select a CAM model profile (INT8 / FP32)
 cse model
 
-# Check currently selected model
+# Check currently selected model profile
 cse model current
 
-# Manually set default model
-cse model set kitten-tts-micro-0.8
+# Manually set default model profile
+cse model set cam-001-int8
 
 # Reset model preference to default
 cse model reset
 
-# Interactively select a default voice
+# Interactively select a default CAM speaker/style voice
 cse voice
 
 # Check your currently selected voice
 cse voice current
 
-# Manually set your default voice
-cse voice set Bella
+# Manually set your default CAM voice
+cse voice set cam-speaker_0-happy
 
 # Reset voice preferences to default
 cse voice reset
 
-# Copy runnable example scripts into the current directory
+# Copy runnable CAM example script into the current directory
 cse example
 ```

@@ -108,8 +108,13 @@ class CamAcousticModel(nn.Module):
         """
         B, T_phone = phoneme_ids.shape
 
-        # 1. Encode phonemes
-        enc_out = self.encoder(phoneme_ids)  # [B, T_phone, d_model]
+        phone_mask: torch.Tensor | None = None
+        if phoneme_lens is not None:
+            phone_range = torch.arange(T_phone, device=phoneme_ids.device).unsqueeze(0)
+            phone_mask = phone_range < phoneme_lens.unsqueeze(1)  # [B, T_phone]
+
+        # 1. Encode phonemes with strict padding mask during variable-length training
+        enc_out = self.encoder(phoneme_ids, mask=phone_mask)  # [B, T_phone, d_model]
 
         # 2. Extract Speaker & Style Embeddings and mix through lightweight mixer
         style_emb = self.style_embedding(style_id=style_id, style_vector=style_vector)  # [B, 128]
@@ -120,8 +125,9 @@ class CamAcousticModel(nn.Module):
         intent_cond = self.intent_embedding(intent_id, seq_len=T_phone)                # [B, T_phone, d_model]
 
         # 4. Inject conditioning into phoneme representations
-        # Speaker+Style broadcast + Intent sequence representation
         h = enc_out + spk_style_cond.unsqueeze(1) + intent_cond
+        if phone_mask is not None:
+            h = h * phone_mask.unsqueeze(-1).to(dtype=h.dtype)
 
         # 5. Variance Adaptation (Duration, Length Regulation, Pitch Contour, Emphasis)
         adapted_hidden, durations, log_dur_pred, pitch_pred, energy_pred = self.variance_adaptor(
@@ -135,8 +141,19 @@ class CamAcousticModel(nn.Module):
             phoneme_lens=phoneme_lens,
         )
 
-        # 6. Decode into 100-channel mel-spectrogram
-        mel_output = self.decoder(adapted_hidden)  # [B, T_frames, 100]
+        # Compute frame-level decoder mask whenever sequence length information is available
+        frame_mask: torch.Tensor | None = None
+        if phoneme_lens is not None or target_durations is not None:
+            active_durs = target_durations if target_durations is not None else durations
+            if phone_mask is not None:
+                active_durs = torch.where(phone_mask, active_durs, torch.zeros_like(active_durs))
+            frame_lens = active_durs.sum(dim=-1)  # [B]
+            T_frames = adapted_hidden.shape[1]
+            frame_range = torch.arange(T_frames, device=adapted_hidden.device).unsqueeze(0)
+            frame_mask = frame_range < frame_lens.unsqueeze(1)  # [B, T_frames]
+
+        # 6. Decode into 100-channel mel-spectrogram (+ PostNet refinement)
+        mel_output, mel_before = self.decoder.forward_with_coarse(adapted_hidden, mask=frame_mask)
 
         return CamAcousticOutput(
             mel=mel_output,
@@ -144,6 +161,7 @@ class CamAcousticModel(nn.Module):
             log_dur_pred=log_dur_pred,
             pitch_pred=pitch_pred,
             energy_pred=energy_pred,
+            mel_before=mel_before,
         )
 
     def count_parameters(self) -> int:
@@ -163,6 +181,7 @@ class CamAcousticOutput:
     log_dur_pred: torch.Tensor
     pitch_pred: torch.Tensor
     energy_pred: torch.Tensor
+    mel_before: torch.Tensor | None = None
 
     def __iter__(self):
         """Allow unpacking as (mel, durations) for inference/ONNX compatibility."""

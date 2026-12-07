@@ -99,3 +99,48 @@ class TestVariableLengthRegulation:
             )
 
         assert out.mel.shape == (2, 35, 100)
+        assert out.mel_before is not None and out.mel_before.shape == (2, 35, 100)
+
+    def test_encoder_decoder_padding_does_not_leak_into_valid_frames(self):
+        """Extending tail padding in a batch must not perturb valid sample frames."""
+        model = CamAcousticModel(CAMConfig(d_model=64, n_mels=100)).eval()
+        p_short = torch.tensor([[2, 10, 15, 3, 0, 0]], dtype=torch.long)
+        d_short = torch.tensor([[3, 4, 3, 2, 0, 0]], dtype=torch.long)
+        p_long = torch.tensor(
+            [
+                [2, 10, 15, 3, 0, 0, 0, 0],
+                [2, 10, 15, 20, 25, 30, 35, 3],
+            ],
+            dtype=torch.long,
+        )
+        d_long = torch.tensor(
+            [
+                [3, 4, 3, 2, 0, 0, 0, 0],
+                [4, 4, 4, 4, 4, 4, 4, 4],
+            ],
+            dtype=torch.long,
+        )
+        with torch.no_grad():
+            out_a = model(
+                phoneme_ids=p_short,
+                speaker_id=torch.tensor([0]),
+                style_id=torch.tensor([0]),
+                intent_id=torch.tensor([0]),
+                pace=torch.tensor([1.0]),
+                pitch_contour_id=torch.tensor([0]),
+                emphasis_id=torch.tensor([0]),
+                target_durations=d_short,
+                phoneme_lens=torch.tensor([4]),
+            )
+            out_b = model(
+                phoneme_ids=p_long,
+                speaker_id=torch.tensor([0, 1]),
+                style_id=torch.tensor([0, 2]),
+                intent_id=torch.tensor([0, 1]),
+                pace=torch.tensor([1.0, 1.0]),
+                pitch_contour_id=torch.tensor([0, 0]),
+                emphasis_id=torch.tensor([0, 0]),
+                target_durations=d_long,
+                phoneme_lens=torch.tensor([4, 8]),
+            )
+        assert torch.allclose(out_a.mel[0, :12], out_b.mel[0, :12], atol=1e-5)

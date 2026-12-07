@@ -70,16 +70,16 @@ class TestVoiceRuntime:
         """Backend-validated voices return BackendVoiceInfo, not VoicePackage."""
         runtime = VoiceRuntime()
         runtime.initialize()
-        runtime.load_backend("kittentts")
-        runtime.load_voice("Bella")
+        runtime.load_backend("cam")
+        runtime.load_voice("cam-speaker_0-default")
 
         loaded = runtime.get_loaded_voice()
         assert loaded is not None
         assert isinstance(loaded, BackendVoiceInfo)
         assert not isinstance(loaded, VoicePackage)
-        assert loaded.metadata.id == "expr-voice-2-f"
-        assert loaded.metadata.name == "Expression 2 Female"
-        assert loaded.metadata.backend == "kittentts"
+        assert loaded.metadata.id == "cam-speaker_0-default"
+        assert loaded.metadata.name == "CAM Speaker 0 (Default)"
+        assert loaded.metadata.backend == "cam"
         assert loaded.metadata.license is None
         assert not hasattr(loaded, "path")
 
@@ -89,16 +89,15 @@ class TestVoiceRuntime:
 
     def test_load_voice_uninitialized_raises(self, mock_package):
         runtime = VoiceRuntime()
-        
+
         with pytest.raises(InvalidRuntimeStateError):
             runtime.load_voice("claire")
 
     def test_unknown_voice_raises(self):
         runtime = VoiceRuntime()
         runtime.initialize()
-        # PRD-015: use a backend with a voice list so validation rejects unknowns
-        runtime.load_backend("kittentts")
-        
+        runtime.load_backend("cam")
+
         with pytest.raises(VoiceNotFoundError):
             runtime.load_voice("unknown_voice_id_never_registered")
 

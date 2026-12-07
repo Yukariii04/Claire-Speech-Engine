@@ -1,4 +1,4 @@
-"""Evaluation tool for comparing acoustic backends (PRD-013).
+"""Evaluation tool for Native CAM acoustic synthesis (PRD-013).
 
 Usage:
   python evaluation/compare.py
@@ -37,8 +37,8 @@ def evaluate_backend(engine: SpeechEngine, backend: str, prompts: list[str]) -> 
     print_capabilities(backend, engine.get_backend_capabilities())
 
     try:
-        if backend == "kittentts":
-            engine.load_voice("expr-voice-2-f")
+        if backend == "cam":
+            engine.load_voice("cam-speaker_0-default")
         else:
             from cse.voice import register_voice_package, VoicePackage, VoiceMetadata
             meta = VoiceMetadata(
@@ -76,10 +76,9 @@ def evaluate_backend(engine: SpeechEngine, backend: str, prompts: list[str]) -> 
 def main() -> None:
     prompts = load_prompts()
     print(f"Loaded {len(prompts)} evaluation prompts.")
-    
+
     engine = SpeechEngine()
-    
-    for backend in ["dummy", "kittentts"]:
+    for backend in ["dummy", "cam"]:
         evaluate_backend(engine, backend, prompts)
 
     engine.shutdown()

@@ -31,9 +31,20 @@ IPA_CONSONANTS = [
     "h", "m", "n", "ŋ", "l", "r", "w", "j", "ʔ", "ɾ", "ɹ", "ɬ", "ɮ",
 ]
 LATIN_CHARS = [chr(c) for c in range(ord('a'), ord('z') + 1)]
+EXTRA_IPA_TOKENS = [
+    "ɐ", "ᵻ", "ː", "̩",
+    "əː", "ɪː", "æː", "eː", "oː", "ʌː", "ʊː", "y", "ç", "ɲ", "x",
+]
 
-# Assemble standard vocabulary table
-_INITIAL_VOCAB = [PAD, UNK, BOS, EOS, SPACE] + PUNCTUATION + IPA_VOWELS + IPA_CONSONANTS + LATIN_CHARS
+# Assemble standard vocabulary table (appending EXTRA_IPA_TOKENS preserves existing token IDs)
+_INITIAL_VOCAB = (
+    [PAD, UNK, BOS, EOS, SPACE]
+    + PUNCTUATION
+    + IPA_VOWELS
+    + IPA_CONSONANTS
+    + LATIN_CHARS
+    + EXTRA_IPA_TOKENS
+)
 # Deduplicate preserving order
 _SEEN = set()
 VOCAB: list[str] = []
@@ -56,6 +67,15 @@ EOS_ID = TOKEN_TO_ID[EOS]
 
 def _clean_text(text: str) -> str:
     """Normalize input text deterministically."""
+    text = (
+        text.replace("—", ", ")
+        .replace("–", " - ")
+        .replace("“", '"')
+        .replace("”", '"')
+        .replace("’", "'")
+        .replace("‘", "'")
+        .replace("…", "...")
+    )
     text = text.strip()
     text = re.sub(r"\s+", " ", text)
     return text

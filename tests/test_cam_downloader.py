@@ -4,7 +4,16 @@ import os
 from pathlib import Path
 import pytest
 
-from cse.acoustic.cam.downloader import get_cam_cache_dir, resolve_cam_model_paths
+from unittest.mock import patch
+
+from cse.acoustic.cam.downloader import (
+    CAM_DEFAULT_REPO_ID,
+    CAM_VERSION_PIN,
+    get_cam_cache_dir,
+    get_cam_repo_id,
+    get_cam_revision,
+    resolve_cam_model_paths,
+)
 
 
 class TestCAMDownloader:
@@ -42,3 +51,42 @@ class TestCAMDownloader:
         ac_path, voc_path = resolve_cam_model_paths(quantized=True)
         assert ac_path == ac_mock
         assert voc_path == voc_mock
+
+    def test_custom_repo_id_and_revision_env_overrides(self, tmp_path, monkeypatch):
+        monkeypatch.setenv("CSE_CAM_CACHE_DIR", str(tmp_path / "cache_custom"))
+        monkeypatch.setenv("CSE_CAM_REPO_ID", "Yukariii04/cam-001-expresso-read")
+        with patch("cse.config.user_config._config_dir", return_value=tmp_path):
+            repo = get_cam_repo_id()
+            rev = get_cam_revision(resolved_repo_id=repo)
+            assert repo == "Yukariii04/cam-001-expresso-read"
+            assert rev == "main"
+
+        monkeypatch.setenv("CSE_CAM_REVISION", "v1.0.5")
+        with patch("cse.config.user_config._config_dir", return_value=tmp_path):
+            assert get_cam_revision(resolved_repo_id=repo) == "v1.0.5"
+
+        monkeypatch.delenv("CSE_CAM_REPO_ID")
+        monkeypatch.delenv("CSE_CAM_REVISION")
+        with patch("cse.config.user_config._config_dir", return_value=tmp_path):
+            assert get_cam_repo_id() == CAM_DEFAULT_REPO_ID
+            assert get_cam_revision(resolved_repo_id=CAM_DEFAULT_REPO_ID) == CAM_VERSION_PIN
+
+    def test_resolve_passes_custom_repo_and_revision_to_hf_download(self, tmp_path, monkeypatch):
+        cache_dir = tmp_path / "hf_cache"
+        monkeypatch.setenv("CSE_CAM_CACHE_DIR", str(cache_dir))
+
+        def _fake_download(*, repo_id, filename, local_dir, revision):
+            p = Path(local_dir) / filename
+            p.write_bytes(f"{repo_id}@{revision}".encode())
+            return str(p)
+
+        with patch("huggingface_hub.hf_hub_download", side_effect=_fake_download) as mock_dl:
+            ac, voc = resolve_cam_model_paths(
+                quantized=True,
+                repo_id="Yukariii04/cam-001-test",
+                revision="main",
+            )
+            assert ac.is_file() and voc.is_file()
+            assert mock_dl.call_count == 2
+            assert mock_dl.call_args_list[0].kwargs["repo_id"] == "Yukariii04/cam-001-test"
+            assert mock_dl.call_args_list[0].kwargs["revision"] == "main"

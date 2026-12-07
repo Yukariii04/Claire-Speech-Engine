@@ -15,7 +15,6 @@ from cse.acoustic.cam.onnx_export import (
 )
 from cse.acoustic.cam.vocoder import CamVocoder
 from cse.api.engine import SpeechEngine
-from cse.backends.kittentts.result import SpeechResult as KittenTTSSpeechResult
 from cse.performance.graph import PerformanceGraph
 from cse.runtime.voice.info import BackendVoiceInfo
 from cse.runtime.voice.runtime import VoiceRuntime
@@ -51,7 +50,7 @@ def cam_backend(tmp_path, monkeypatch, cam_onnx_cache_dir):
 
 class TestCAMBackend:
     def test_speech_result_canonical_import(self):
-        assert SpeechResult is KittenTTSSpeechResult
+        assert SpeechResult.__module__ == "cse.acoustic.backend.result"
 
     def test_initialization_and_capabilities(self, cam_backend):
         caps = cam_backend.get_capabilities()
@@ -144,4 +143,29 @@ class TestCAMBackend:
         assert isinstance(res, SpeechResult)
         assert res.sample_rate == 24000
         assert res.audio_path.exists()
+        engine.shutdown()
+
+    def test_cam_backend_respects_model_preference_and_stale_voice_fallback(
+        self, tmp_path, monkeypatch, cam_onnx_cache_dir
+    ):
+        from cse.config.user_config import set_preference
+
+        monkeypatch.setenv("CSE_CAM_CACHE_DIR", str(cam_onnx_cache_dir))
+        monkeypatch.setattr("cse.config.user_config._config_dir", lambda: tmp_path)
+
+        set_preference("model", "cam-001-fp32")
+        backend_fp32 = CAMBackend()
+        assert backend_fp32.quantized is False
+        backend_fp32.initialize()
+        backend_fp32._ensure_sessions()
+        assert backend_fp32._acoustic_session is not None
+        backend_fp32.shutdown()
+
+        set_preference("model", "cam-001-int8")
+        set_preference("voice", "expr-voice-5-f")  # Stale legacy voice
+        engine = SpeechEngine()
+        engine.load_backend("cam")
+        assert engine._runtime.get_backend().quantized is True
+        assert engine.load_voice() is True
+        assert engine.get_voice().metadata.id == "cam-speaker_0-default"
         engine.shutdown()

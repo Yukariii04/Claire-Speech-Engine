@@ -8,7 +8,6 @@ import cse
 ALLOWED_RUNTIME_SUBPACKAGES = {
     "acoustic",
     "api",
-    "backends",
     "cli",
     "config",
     "core",

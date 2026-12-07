@@ -4,7 +4,7 @@ First off, thank you for considering contributing to the Claire Speech Engine (C
 
 ## Development Philosophy
 
-CSE is the complete speech engine foundation of the Claire project, coordinating communication reasoning via CPE and acoustic realization via CAM (with KittenTTS as the current compatible implementation).
+CSE is the complete speech engine foundation of the Claire project, coordinating communication reasoning via CPE and native acoustic realization via CAM.
 
 **What we accept:**
 - Bug fixes

@@ -99,18 +99,31 @@ class FFTBlock(nn.Module):
         self.dropout2 = nn.Dropout(dropout)
 
     def forward(self, x: torch.Tensor, mask: torch.Tensor | None = None) -> torch.Tensor:
+        attn_mask = mask
+        seq_mask = None
+        if mask is not None and mask.ndim == 2:
+            seq_mask = mask.unsqueeze(-1).to(dtype=x.dtype)
+            attn_mask = mask.unsqueeze(1).unsqueeze(2)
+            x = x * seq_mask
+
         # Self-attention
         res = x
-        attn_out = self.slf_attn(x, x, x, mask=mask)
+        attn_out = self.slf_attn(x, x, x, mask=attn_mask)
         x = self.norm1(res + self.dropout1(attn_out))
+        if seq_mask is not None:
+            x = x * seq_mask
 
         # 1D Convolutional feed-forward
         res = x
         conv_in = x.transpose(1, 2)
         h = F.relu(self.conv1(conv_in))
+        if seq_mask is not None:
+            h = h * seq_mask.transpose(1, 2)
         h = self.conv2(h)
         conv_out = h.transpose(1, 2)
         x = self.norm2(res + self.dropout2(conv_out))
+        if seq_mask is not None:
+            x = x * seq_mask
         return x
 
 
@@ -149,4 +162,7 @@ class PhonemeEncoder(nn.Module):
         x = self.pos_enc(x)
         for layer in self.layers:
             x = layer(x, mask=mask)
-        return self.layer_norm(x)
+        out = self.layer_norm(x)
+        if mask is not None and mask.ndim == 2:
+            out = out * mask.unsqueeze(-1).to(dtype=out.dtype)
+        return out

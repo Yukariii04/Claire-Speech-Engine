@@ -50,15 +50,15 @@ class SpeechEngine:
         self._check_state()
 
         if voice_id is None:
-            # Check user config, then backend default
+            # Check user config, falling back if a saved voice is stale for the active backend
             from cse.config.user_config import get_preference
-            voice_id = get_preference("voice")
-
-        if voice_id is None:
-            # Use backend's default voice (first in list)
+            pref_voice = get_preference("voice")
             backend = self._runtime.get_backend()
             voices = backend.list_voices()
-            voice_id = voices[0]["id"] if voices else "default"
+            if pref_voice and (not voices or backend.validate_voice(pref_voice)):
+                voice_id = pref_voice
+            else:
+                voice_id = voices[0]["id"] if voices else (pref_voice or "default")
 
         try:
             self._runtime.load_voice(voice_id)

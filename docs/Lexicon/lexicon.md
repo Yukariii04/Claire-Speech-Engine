@@ -66,19 +66,11 @@ CAM performs no communication reasoning.
 
 ---
 
-## Compatible Backend
-
-An optional acoustic implementation that can consume the CPE PerformanceGraph while satisfying the CAM contract.
-
-Compatible backends are not peer architectures to CAM; they serve as interim or alternative acoustic renderers (such as KittenTTS) that adapt and approximate the PerformanceGraph via translation.
-
----
-
 ## Reference Backend
 
 Claire / CAM (Claire Acoustic Model).
 
-The native and intended acoustic model of CSE, designed to render the complete PerformanceGraph specification directly into speech.
+The sole native acoustic model of CSE, designed to render the complete PerformanceGraph specification directly into speech.
 
 -------------------------------------------------------------------------------
 

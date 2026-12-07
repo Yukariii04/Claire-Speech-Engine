@@ -131,21 +131,34 @@ class LearnedPitchContourConditioning(nn.Module):
         self.act = nn.GELU()
         self.out_proj = nn.Linear(d_model, d_model)
 
-    def forward(self, contour_id: torch.Tensor, hidden: torch.Tensor) -> torch.Tensor:
+    def forward(
+        self,
+        contour_id: torch.Tensor,
+        hidden: torch.Tensor,
+        valid_lens: torch.Tensor | None = None,
+    ) -> torch.Tensor:
         """Generate sequence-aligned learned contour tensor matching hidden shape [B, T, d_model]."""
         B, T, _ = hidden.shape
         c_emb = self.contour_emb(contour_id)  # [B, contour_dim]
         c_emb_expanded = c_emb.unsqueeze(1).expand(B, T, -1)
 
-        # Dynamic normalized position [0.0 ... 1.0] in ONNX
+        # Dynamic normalized position [0.0 ... 1.0] per utterance length when provided
         t_range = torch.arange(T, device=hidden.device, dtype=hidden.dtype)
-        denom = torch.clamp(torch.tensor(1.0, device=hidden.device, dtype=hidden.dtype) * (T - 1), min=1.0)
-        pos = (t_range / denom).view(1, -1, 1).expand(B, -1, 1)
+        if valid_lens is not None:
+            denom = torch.clamp((valid_lens.to(dtype=hidden.dtype) - 1.0), min=1.0).view(B, 1, 1)
+            pos = torch.clamp(t_range.view(1, T, 1) / denom, max=1.0)
+        else:
+            denom = torch.clamp(torch.tensor(1.0, device=hidden.device, dtype=hidden.dtype) * (T - 1), min=1.0)
+            pos = (t_range / denom).view(1, -1, 1).expand(B, -1, 1)
 
         features = torch.cat([pos, c_emb_expanded], dim=-1)  # [B, T, 1 + contour_dim]
         h = self.pos_proj(features)
         h = self.act(h)
-        return self.out_proj(h)
+        out = self.out_proj(h)
+        if valid_lens is not None:
+            valid_mask = (t_range.unsqueeze(0) < valid_lens.unsqueeze(1)).unsqueeze(-1).to(dtype=out.dtype)
+            out = out * valid_mask
+        return out
 
 
 class LearnedEmphasisConditioning(nn.Module):
@@ -160,15 +173,28 @@ class LearnedEmphasisConditioning(nn.Module):
         self.proj = nn.Linear(emphasis_dim + 1, d_model)
         self.act = nn.GELU()
 
-    def forward(self, emphasis_id: torch.Tensor, hidden: torch.Tensor) -> torch.Tensor:
+    def forward(
+        self,
+        emphasis_id: torch.Tensor,
+        hidden: torch.Tensor,
+        valid_lens: torch.Tensor | None = None,
+    ) -> torch.Tensor:
         """Generate sequence-aligned emphasis tensor matching hidden shape [B, T, d_model]."""
         B, T, _ = hidden.shape
         e_emb = self.emphasis_emb(emphasis_id)  # [B, emphasis_dim]
         e_emb_expanded = e_emb.unsqueeze(1).expand(B, T, -1)
 
         t_range = torch.arange(T, device=hidden.device, dtype=hidden.dtype)
-        denom = torch.clamp(torch.tensor(1.0, device=hidden.device, dtype=hidden.dtype) * (T - 1), min=1.0)
-        pos = (t_range / denom).view(1, -1, 1).expand(B, -1, 1)
+        if valid_lens is not None:
+            denom = torch.clamp((valid_lens.to(dtype=hidden.dtype) - 1.0), min=1.0).view(B, 1, 1)
+            pos = torch.clamp(t_range.view(1, T, 1) / denom, max=1.0)
+        else:
+            denom = torch.clamp(torch.tensor(1.0, device=hidden.device, dtype=hidden.dtype) * (T - 1), min=1.0)
+            pos = (t_range / denom).view(1, -1, 1).expand(B, -1, 1)
 
         features = torch.cat([pos, e_emb_expanded], dim=-1)
-        return self.act(self.proj(features))
+        out = self.act(self.proj(features))
+        if valid_lens is not None:
+            valid_mask = (t_range.unsqueeze(0) < valid_lens.unsqueeze(1)).unsqueeze(-1).to(dtype=out.dtype)
+            out = out * valid_mask
+        return out

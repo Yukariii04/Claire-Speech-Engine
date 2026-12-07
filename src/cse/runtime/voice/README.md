@@ -5,7 +5,7 @@
 The **Voice Runtime** acts as the central orchestrator for the speech pipeline. It does **not** synthesize audio or load ML models itself. Instead, it provides a stable boundary that:
 1. Receives a structured `PerformanceGraph` from the CPE reasoning pipeline.
 2. Manages the currently loaded voice ID and runtime configuration.
-3. Routes the `PerformanceGraph` to the acoustic synthesis layer (`kittentts` as the primary compatible backend, or experimental native `cam` when weights are available).
+3. Routes the `PerformanceGraph` to the native CAM acoustic synthesis layer (`cam`).
 4. Manages strict state transitions to prevent pipeline errors.
 
 ## Runtime State Machine
@@ -19,14 +19,14 @@ The `VoiceRuntime` enforces the following states (`RuntimeState`):
 
 ## Voice Loading
 
-Voice loading first validates the voice ID directly against the active backend when that backend enumerates voices (such as `kittentts` supporting `Bella`, `Bruno`, `expr-voice-2-f`, or `cam` supporting `cam-speaker_0-default`, etc.) and stores a `BackendVoiceInfo` object (sharing `.metadata` without claiming a filesystem `VoicePackage` path; `metadata.license` is `None` when the backend does not provide licensing info). For backends that do not enumerate voices (such as `dummy`), it resolves a registered `VoicePackage` from the package registry.
+Voice loading validates the voice ID directly against `CAMBackend` when `"cam"` is loaded (`cam-speaker_0-default`, speaker shorthands, or 8 Expresso READ style shorthands) and stores a `BackendVoiceInfo` object (`metadata.license` is `None`). For internal tests using `DummyBackend`, it resolves a registered `VoicePackage` from the package registry.
 
 ## Backend Interface & Plumbing
 
-The `AcousticBackend` is the translation interface (implementing `BaseTranslator`) through which acoustic engines consume the `PerformanceGraph`.
+The `AcousticBackend` is the contract through which `CAMBackend` consumes the `PerformanceGraph`.
 
 **Dummy Backend**
-A default `DummyBackend` is used by the `VoiceRuntime` when no explicit backend is injected. It satisfies initialization requirements but immediately raises `NotImplementedError` if `translate()` is called, verifying that orchestration reached the synthesis stage.
+A default `DummyBackend` is used by `VoiceRuntime` at construction so tests and cold-start checks stay dependency-free until `load_backend("cam")` is invoked. It raises `NotImplementedError` if `translate()` is called.
 
 ## Public API
 
@@ -34,17 +34,11 @@ A default `DummyBackend` is used by the `VoiceRuntime` when no explicit backend 
 from cse.runtime.voice import VoiceRuntime
 from cse.performance.graph import PerformanceGraph
 
-# 1. Instantiate
 runtime = VoiceRuntime()
-
-# 2. Initialize runtime and load KittenTTS compatible backend
 runtime.initialize()
-runtime.load_backend("kittentts")
+runtime.load_backend("cam")
+runtime.load_voice("cam-speaker_0-default")
 
-# 3. Load a Voice
-runtime.load_voice("Bella")
-
-# 4. Process Performance Graph
 graph = PerformanceGraph(
     text="Hello world.",
     character_state=None,
@@ -53,13 +47,11 @@ graph = PerformanceGraph(
     plan={},
 )
 result = runtime.process(graph)
-
-# 5. Clean up
 runtime.shutdown()
 ```
 
 ## Features & Constraints
 
-- **Runtime Plumbing**: `runtime.load_backend(id)` switches the synthesis backend (`"kittentts"`, experimental `"cam"`, or `"dummy"`).
+- **Runtime Plumbing**: `runtime.load_backend("cam")` activates native CAM synthesis (`VoiceRuntime.available_backend_ids() == ["cam"]`).
 - **Single Active Voice**: The runtime manages one active voice at a time for synthesis dispatch.
 - **State Validation**: Strict state guards prevent processing before initialization and voice loading.

@@ -75,11 +75,7 @@ CAM performs no communication reasoning.
 
 The native and intended acoustic model of the Claire Project is **CAM** (Claire Acoustic Model).
 
-CAM is the native reference implementation designed to render the complete PerformanceGraph specification into speech.
-
-Other acoustic models are **compatible backends** (such as KittenTTS) that may consume the PerformanceGraph contract via translation when native CAM is not yet available or when specific runtime environments require them.
-
-Compatible backends are welcome while they remain maintainable and useful, but they do not define the core architecture of CSE.
+CAM is the sole native acoustic implementation designed to render the complete PerformanceGraph specification into speech.
 
 -------------------------------------------------------------------------------
 
@@ -89,9 +85,8 @@ The representation of speech performance (the PerformanceGraph) must remain inde
 
 No part of CPE may depend on:
 
-- KittenTTS
 - CAM implementation details
-- Any specific acoustic renderer
+- Any internal acoustic renderer state
 
 Performance is defined once by CPE as an immutable PerformanceGraph.
 
